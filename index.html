@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gachaforge — Monte Carlo gacha pity simulator</title>
+<meta name="description" content="Simulate 100,000 gacha pulls in your browser: Honkai: Star Rail 50/50 & soft pity, Umamusume spark, custom banners — charts, luck percentile, shareable seeds.">
+<style>
+  :root{
+    --bg:#0b0e1a; --panel:#141a30; --panel2:#1a2140; --line:#2a3360;
+    --text:#e8ebff; --muted:#9aa3c7; --accent:#8b7bff; --accent2:#ffb84d;
+    --gold:#ffd34d; --good:#4ade80; --bad:#f87171; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1100px 500px at 80% -10%,#2a2160 0,var(--bg) 55%);
+    color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{max-width:1180px;margin:0 auto;padding:34px 20px 6px}
+  h1{margin:0;font-size:40px;letter-spacing:-.5px}
+  h1 .forge{color:var(--accent2)}
+  .tag{color:var(--muted);max-width:760px;margin:6px 0 0}
+  main{max-width:1180px;margin:0 auto;padding:18px 20px 50px;
+    display:grid;grid-template-columns:340px 1fr;gap:18px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  .card h2{margin:0 0 12px;font-size:16px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;background:#0d1226;color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:8px 10px;font:inherit}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .check{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text);font-size:14px}
+  .check input{width:auto}
+  button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 16px;
+    font:inherit;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.12)}
+  button.secondary{background:#232b52;color:var(--text);border:1px solid var(--line)}
+  button.gold{background:linear-gradient(180deg,#ffcf5c,#f5a623);color:#231600}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+  .stat{background:#0d1226;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .stat .v{font-size:26px;font-weight:700}
+  .stat .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  canvas{width:100%;height:240px;display:block}
+  .stack{display:grid;gap:18px}
+  .note{color:var(--muted);font-size:13px}
+  .big{font-size:20px;font-weight:700}
+  #log{max-height:260px;overflow:auto;font-family:ui-monospace,Consolas,monospace;
+    font-size:13px;background:#0d1226;border:1px solid var(--line);border-radius:10px;padding:10px}
+  #log div{padding:1px 0}
+  .featured{color:var(--gold);font-weight:700}
+  .offbanner{color:var(--bad)}
+  .mid{color:#c4b5fd}
+  .low{color:#5b648c}
+  .spark{color:var(--good);font-weight:700}
+  progress{width:100%;height:14px;accent-color:var(--accent2)}
+  footer{max-width:1180px;margin:0 auto;padding:0 20px 40px;color:var(--muted);font-size:13px}
+  .err{color:var(--bad);min-height:1.2em;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>gacha<span class="forge">forge</span></h1>
+  <p class="tag">Simulate up to 200,000 gacha pulls in your browser — Honkai: Star Rail
+  50/50 &amp; soft pity, Umamusume spark, or your own custom banner. Seeded, shareable,
+  zero dependencies. No real currency was harmed.</p>
+</header>
+
+<main>
+  <section class="card" aria-label="Banner configuration">
+    <h2>Banner</h2>
+    <label for="preset">Preset</label>
+    <select id="preset"></select>
+    <div class="row">
+      <div><label>Base top-rarity rate %</label><input id="baseRate" type="number" step="0.1" min="0.01" max="100"></div>
+      <div><label>Featured chance %</label><input id="featuredChance" type="number" step="1" min="0" max="100"></div>
+      <div><label>Soft pity starts (pull)</label><input id="softPityStart" type="number" min="0"></div>
+      <div><label>Soft pity ramp %/pull</label><input id="softPityRamp" type="number" step="0.5" min="0"></div>
+      <div><label>Hard pity (0 = none)</label><input id="hardPity" type="number" min="0"></div>
+      <div><label>Spark exchange (0 = none)</label><input id="spark" type="number" min="0"></div>
+      <div><label>Cost per pull</label><input id="pullCost" type="number" min="0"></div>
+      <div><label>Currency</label><input id="currency" type="text"></div>
+    </div>
+    <label class="check"><input id="guarantee" type="checkbox"> Guarantee after losing featured roll</label>
+
+    <h2 style="margin-top:22px">Simulation</h2>
+    <div class="row">
+      <div><label>Runs</label>
+        <select id="runs">
+          <option>1000</option><option>10000</option><option selected>50000</option>
+          <option>100000</option><option>200000</option>
+        </select></div>
+      <div><label>Seed</label><input id="seed" type="number" value="20261212"></div>
+      <div><label>Featured copies wanted</label><input id="copies" type="number" min="1" max="7" value="1"></div>
+      <div><label>&nbsp;</label><button id="randomSeed" class="secondary" type="button">Random seed</button></div>
+    </div>
+    <p class="err" id="err"></p>
+    <div class="btnrow">
+      <button id="run" type="button">Run simulation</button>
+      <button id="share" class="secondary" type="button">Copy share link</button>
+    </div>
+    <div class="btnrow">
+      <button id="exportJson" class="secondary" type="button">Export JSON</button>
+      <button id="exportCsv" class="secondary" type="button">Export CSV</button>
+    </div>
+    <p class="note">Same seed + same config = same results, forever. Share the link and
+    your friend sees your exact simulation.</p>
+  </section>
+
+  <div class="stack">
+    <section class="card" aria-label="Results">
+      <h2>Pulls to featured <span id="resultMeta" class="note"></span></h2>
+      <div class="stats" id="stats"></div>
+      <div class="row" style="margin-top:14px">
+        <div>
+          <label>Chance within <span id="withinLabel">90</span> pulls</label>
+          <input id="within" type="range" min="1" max="400" value="90">
+          <div class="big" id="withinOut">—</div>
+        </div>
+        <div>
+          <label>You got it in … pulls (luck check)</label>
+          <input id="actual" type="number" min="1" value="62">
+          <div class="big" id="luckOut">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card"><h2>Distribution</h2><canvas id="hist" width="900" height="300"></canvas>
+      <p class="note" id="histNote"></p></section>
+    <section class="card"><h2>Chance by pull count (CDF)</h2><canvas id="cdf" width="900" height="300"></canvas></section>
+
+    <section class="card" aria-label="Pull session">
+      <h2>Pull session — try your luck</h2>
+      <div class="stats">
+        <div class="stat"><div class="v" id="sPulls">0</div><div class="k">Total pulls</div></div>
+        <div class="stat"><div class="v" id="sPity">0</div><div class="k">Pity</div></div>
+        <div class="stat"><div class="v" id="sGuar">—</div><div class="k">Guaranteed next</div></div>
+        <div class="stat"><div class="v" id="sFeat">0</div><div class="k">Featured copies</div></div>
+      </div>
+      <div id="sparkWrap" style="margin-top:12px;display:none">
+        <label>Spark progress <span id="sparkLabel"></span></label>
+        <progress id="sparkBar" value="0" max="200"></progress>
+      </div>
+      <div class="btnrow">
+        <button id="pull1" type="button">Pull ×1</button>
+        <button id="pull10" class="gold" type="button">Pull ×10</button>
+        <button id="claimSpark" class="secondary" type="button" style="display:none">Claim spark</button>
+        <button id="resetSession" class="secondary" type="button">Reset session</button>
+      </div>
+      <div id="log" style="margin-top:14px" aria-live="polite"></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Rates in presets are community-estimated (soft pity is not officially published by
+  HoYoverse/Cygames) — treat results as planning estimates, not promises. gachaforge is
+  a fan-made simulator, not affiliated with HoYoverse or Cygames. MIT licensed.
+</footer>
+
+<script>
+"use strict";
+// gachaforge core — Monte Carlo gacha pity simulator.
+// Pure logic, no DOM. Source of truth: inlined into index.html by build.mjs,
+// imported directly by the Node test suite.
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PRESETS = {
+  "hsr-char": {
+    label: "Honkai: Star Rail — Character",
+    baseRate: 0.006, softPityStart: 74, softPityRamp: 0.06, hardPity: 90,
+    featuredChance: 0.5, guarantee: true, spark: 0,
+    midRate: 0.051, pullCost: 160, currency: "Stellar Jade",
+    topLabel: "5★", midLabel: "4★", lowLabel: "3★",
+  },
+  "hsr-lc": {
+    label: "Honkai: Star Rail — Light Cone",
+    baseRate: 0.008, softPityStart: 65, softPityRamp: 0.07, hardPity: 80,
+    featuredChance: 0.75, guarantee: true, spark: 0,
+    midRate: 0.066, pullCost: 160, currency: "Stellar Jade",
+    topLabel: "5★ LC", midLabel: "4★ LC", lowLabel: "3★ LC",
+  },
+  "uma": {
+    label: "Umamusume — Support / Character (spark 200)",
+    // 3% SSR, featured SSR ≈0.5% absolute → featured share of SSR ≈ 1/6.
+    baseRate: 0.03, softPityStart: 0, softPityRamp: 0, hardPity: 0,
+    featuredChance: 0.5 / 3, guarantee: false, spark: 200,
+    midRate: 0.18, pullCost: 150, currency: "Carats",
+    topLabel: "SSR", midLabel: "SR", lowLabel: "R",
+  },
+  "genshin": {
+    label: "Genshin Impact — Character",
+    baseRate: 0.006, softPityStart: 74, softPityRamp: 0.06, hardPity: 90,
+    featuredChance: 0.5, guarantee: true, spark: 0,
+    midRate: 0.051, pullCost: 160, currency: "Primogems",
+    topLabel: "5★", midLabel: "4★", lowLabel: "3★",
+  },
+  "custom": {
+    label: "Custom banner",
+    baseRate: 0.01, softPityStart: 50, softPityRamp: 0.05, hardPity: 80,
+    featuredChance: 0.5, guarantee: true, spark: 0,
+    midRate: 0.05, pullCost: 100, currency: "Currency",
+    topLabel: "Top rarity", midLabel: "Mid rarity", lowLabel: "Low rarity",
+  },
+};
+
+function validateConfig(cfg) {
+  const errors = [];
+  if (!(cfg.baseRate > 0 && cfg.baseRate <= 1)) errors.push("baseRate must be in (0, 1]");
+  if (!(cfg.featuredChance >= 0 && cfg.featuredChance <= 1)) errors.push("featuredChance must be in [0, 1]");
+  if (cfg.hardPity < 0) errors.push("hardPity cannot be negative");
+  if (cfg.softPityStart < 0) errors.push("softPityStart cannot be negative");
+  if (cfg.hardPity > 0 && cfg.softPityStart > cfg.hardPity)
+    errors.push("softPityStart cannot exceed hardPity");
+  if (cfg.spark < 0) errors.push("spark cannot be negative");
+  if (!cfg.guarantee && cfg.featuredChance === 0 && cfg.spark === 0)
+    errors.push("featured is unreachable: no guarantee, 0% featured chance, no spark");
+  return errors;
+}
+
+// Probability that the NEXT pull (the pity+1-th since last top rarity) is top rarity.
+function rateAtPity(cfg, pity) {
+  const pullNumber = pity + 1;
+  if (cfg.hardPity > 0 && pullNumber >= cfg.hardPity) return 1;
+  let rate = cfg.baseRate;
+  if (cfg.softPityStart > 0 && pullNumber >= cfg.softPityStart) {
+    rate += cfg.softPityRamp * (pullNumber - cfg.softPityStart + 1);
+  }
+  return Math.min(1, rate);
+}
+
+// Simulate pulls until `copies` featured copies are obtained. Returns pull count.
+function simulateOne(cfg, rng, copies = 1) {
+  let pulls = 0, pity = 0, guaranteed = false, got = 0, sparkProgress = 0;
+  while (got < copies) {
+    pulls++; sparkProgress++;
+    const rate = rateAtPity(cfg, pity);
+    if (rng() < rate) {
+      pity = 0;
+      if (guaranteed || rng() < cfg.featuredChance) {
+        got++; guaranteed = false; sparkProgress = 0;
+      } else if (cfg.guarantee) {
+        guaranteed = true;
+      }
+    } else {
+      pity++;
+    }
+    if (cfg.spark > 0 && sparkProgress >= cfg.spark && got < copies) {
+      // Spark exchange: claim the featured unit.
+      got++; sparkProgress = 0; pity = 0; guaranteed = false;
+    }
+    if (pulls > 10_000_000) throw new Error("simulation did not converge");
+  }
+  return pulls;
+}
+
+function summarize(sorted) {
+  const n = sorted.length;
+  const mean = sorted.reduce((a, b) => a + b, 0) / n;
+  const q = (p) => sorted[Math.min(n - 1, Math.floor(p * n))];
+  const variance = sorted.reduce((a, b) => a + (b - mean) ** 2, 0) / n;
+  return {
+    runs: n, mean, median: q(0.5), p10: q(0.1), p25: q(0.25),
+    p75: q(0.75), p90: q(0.9), p99: q(0.99),
+    min: sorted[0], max: sorted[n - 1], stdDev: Math.sqrt(variance),
+  };
+}
+
+function runSimulations(cfg, { runs = 10000, seed = 1, copies = 1 } = {}) {
+  const errors = validateConfig(cfg);
+  if (errors.length) throw new Error(errors.join("; "));
+  const rng = mulberry32(seed);
+  const results = new Array(runs);
+  for (let i = 0; i < runs; i++) results[i] = simulateOne(cfg, rng, copies);
+  results.sort((a, b) => a - b);
+  return { sorted: results, stats: summarize(results), seed, copies };
+}
+
+// P(featured within x pulls) from a sorted result array.
+function probWithin(sorted, x) {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] <= x) lo = mid + 1; else hi = mid;
+  }
+  return lo / sorted.length;
+}
+
+// If you got the featured unit in `actualPulls`, what % of players needed MORE pulls?
+function luckPercentile(sorted, actualPulls) {
+  return (1 - probWithin(sorted, actualPulls)) * 100;
+}
+
+function histogram(sorted, binWidth = 5) {
+  const max = sorted[sorted.length - 1];
+  const bins = [];
+  for (let start = 1; start <= max; start += binWidth) {
+    bins.push({ start, end: start + binWidth - 1, count: 0 });
+  }
+  for (const v of sorted) bins[Math.floor((v - 1) / binWidth)].count++;
+  return bins;
+}
+
+// Exact distribution for ONE featured copy via dynamic programming over
+// (pity, guaranteed, sparkProgress). Validates the Monte Carlo engine.
+function exactDistribution(cfg, maxPulls = 2000) {
+  const errors = validateConfig(cfg);
+  if (errors.length) throw new Error(errors.join("; "));
+  // state key: pity|guaranteed|spark — spark dimension only when enabled.
+  let states = new Map([["0|0|0", 1]]);
+  const dist = new Array(maxPulls + 1).fill(0);
+  for (let pull = 1; pull <= maxPulls; pull++) {
+    const next = new Map();
+    const add = (key, p) => { if (p > 0) next.set(key, (next.get(key) || 0) + p); };
+    for (const [key, prob] of states) {
+      const [pity, guar, spark] = key.split("|").map(Number);
+      const rate = rateAtPity(cfg, pity);
+      const sparkAfter = cfg.spark > 0 ? spark + 1 : 0;
+      const sparkClaims = cfg.spark > 0 && sparkAfter >= cfg.spark;
+      // Top rarity hit.
+      const pTop = prob * rate;
+      if (pTop > 0) {
+        if (guar === 1) {
+          dist[pull] += pTop;
+        } else {
+          dist[pull] += pTop * cfg.featuredChance;
+          const pLose = pTop * (1 - cfg.featuredChance);
+          if (sparkClaims) dist[pull] += pLose;
+          else add(`0|${cfg.guarantee ? 1 : 0}|${sparkAfter}`, pLose);
+        }
+      }
+      // Miss.
+      const pMiss = prob * (1 - rate);
+      if (pMiss > 0) {
+        if (sparkClaims) dist[pull] += pMiss;
+        else add(`${pity + 1}|${guar}|${sparkAfter}`, pMiss);
+      }
+    }
+    states = next;
+    if (states.size === 0) break;
+  }
+  return dist; // dist[p] = P(featured exactly on pull p)
+}
+
+function exactMean(cfg, maxPulls = 2000) {
+  const dist = exactDistribution(cfg, maxPulls);
+  let mean = 0, total = 0;
+  for (let p = 1; p < dist.length; p++) { mean += p * dist[p]; total += dist[p]; }
+  return { mean, covered: total };
+}
+
+// Interactive pull session.
+class PullSession {
+  constructor(cfg, seed = 1) {
+    this.cfg = cfg;
+    this.rng = mulberry32(seed);
+    this.pity = 0;
+    this.guaranteed = false;
+    this.sparkProgress = 0;
+    this.totalPulls = 0;
+    this.featuredCount = 0;
+    this.log = [];
+  }
+  pull(count = 1) {
+    const events = [];
+    for (let i = 0; i < count; i++) {
+      this.totalPulls++; this.sparkProgress++;
+      const rate = rateAtPity(this.cfg, this.pity);
+      const roll = this.rng();
+      let result;
+      if (roll < rate) {
+        const pityAtHit = this.pity + 1;
+        this.pity = 0;
+        if (this.guaranteed || this.rng() < this.cfg.featuredChance) {
+          result = { rarity: "featured", pityAtHit, guaranteedUsed: this.guaranteed };
+          this.guaranteed = false; this.featuredCount++; this.sparkProgress = 0;
+        } else {
+          result = { rarity: "offbanner", pityAtHit };
+          if (this.cfg.guarantee) this.guaranteed = true;
+        }
+      } else if (roll < rate + this.cfg.midRate) {
+        this.pity++;
+        result = { rarity: "mid" };
+      } else {
+        this.pity++;
+        result = { rarity: "low" };
+      }
+      result.pullNumber = this.totalPulls;
+      result.pityAfter = this.pity;
+      result.sparkAfter = this.sparkProgress;
+      events.push(result);
+      this.log.push(result);
+    }
+    return events;
+  }
+  canSpark() {
+    return this.cfg.spark > 0 && this.sparkProgress >= this.cfg.spark;
+  }
+  claimSpark() {
+    if (!this.canSpark()) return null;
+    this.featuredCount++;
+    this.sparkProgress = 0;
+    this.pity = 0;
+    this.guaranteed = false;
+    const event = { rarity: "spark", pullNumber: this.totalPulls, pityAfter: 0, sparkAfter: 0 };
+    this.log.push(event);
+    return event;
+  }
+}
+
+
+const $ = (id) => document.getElementById(id);
+const presetSel = $("preset");
+for (const [key, p] of Object.entries(PRESETS)) {
+  const opt = document.createElement("option");
+  opt.value = key; opt.textContent = p.label;
+  presetSel.appendChild(opt);
+}
+
+let current = { ...PRESETS["hsr-char"] };
+let lastResult = null;
+let session = null;
+
+function fillForm(cfg) {
+  $("baseRate").value = +(cfg.baseRate * 100).toFixed(3);
+  $("featuredChance").value = +(cfg.featuredChance * 100).toFixed(2);
+  $("softPityStart").value = cfg.softPityStart;
+  $("softPityRamp").value = +(cfg.softPityRamp * 100).toFixed(2);
+  $("hardPity").value = cfg.hardPity;
+  $("spark").value = cfg.spark;
+  $("pullCost").value = cfg.pullCost;
+  $("currency").value = cfg.currency;
+  $("guarantee").checked = !!cfg.guarantee;
+}
+
+function readForm() {
+  return {
+    ...current,
+    baseRate: Number($("baseRate").value) / 100,
+    featuredChance: Number($("featuredChance").value) / 100,
+    softPityStart: Number($("softPityStart").value) | 0,
+    softPityRamp: Number($("softPityRamp").value) / 100,
+    hardPity: Number($("hardPity").value) | 0,
+    spark: Number($("spark").value) | 0,
+    pullCost: Number($("pullCost").value) || 0,
+    currency: $("currency").value || "Currency",
+    guarantee: $("guarantee").checked,
+  };
+}
+
+function fmt(n, d = 1) { return n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }); }
+
+function statCard(value, label) {
+  return `<div class="stat"><div class="v">${value}</div><div class="k">${label}</div></div>`;
+}
+
+function drawBars(canvas, bins) {
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height, pad = 44;
+  ctx.clearRect(0, 0, W, H);
+  const maxCount = Math.max(...bins.map(b => b.count), 1);
+  const bw = (W - pad - 10) / bins.length;
+  ctx.strokeStyle = "#2a3360"; ctx.fillStyle = "#9aa3c7";
+  ctx.font = "12px system-ui"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad, 10); ctx.lineTo(pad, H - 30); ctx.lineTo(W - 6, H - 30); ctx.stroke();
+  bins.forEach((b, i) => {
+    const h = (b.count / maxCount) * (H - 60);
+    const grad = ctx.createLinearGradient(0, H - 30 - h, 0, H - 30);
+    grad.addColorStop(0, "#ffb84d"); grad.addColorStop(1, "#8b7bff");
+    ctx.fillStyle = grad;
+    ctx.fillRect(pad + i * bw + 1, H - 30 - h, Math.max(1, bw - 2), h);
+    if (i % Math.ceil(bins.length / 12) === 0) {
+      ctx.fillStyle = "#9aa3c7";
+      ctx.fillText(String(b.start), pad + i * bw, H - 12);
+    }
+  });
+  ctx.fillStyle = "#9aa3c7";
+  ctx.fillText("pulls", W - 40, 20);
+  canvas.title = bins.map(b => `${b.start}–${b.end}: ${b.count}`).join("\n");
+}
+
+function drawCdf(canvas, sorted) {
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height, pad = 44;
+  ctx.clearRect(0, 0, W, H);
+  const maxX = sorted[sorted.length - 1];
+  ctx.strokeStyle = "#2a3360"; ctx.fillStyle = "#9aa3c7"; ctx.font = "12px system-ui";
+  ctx.beginPath(); ctx.moveTo(pad, 10); ctx.lineTo(pad, H - 30); ctx.lineTo(W - 6, H - 30); ctx.stroke();
+  for (const p of [0.25, 0.5, 0.75, 0.9]) {
+    const y = H - 30 - p * (H - 50);
+    ctx.strokeStyle = "#1e2650";
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - 6, y); ctx.stroke();
+    ctx.fillStyle = "#9aa3c7"; ctx.fillText(Math.round(p * 100) + "%", 8, y + 4);
+  }
+  ctx.strokeStyle = "#ffb84d"; ctx.lineWidth = 2.5; ctx.beginPath();
+  const steps = 200;
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round((i / steps) * maxX);
+    const y = H - 30 - probWithin(sorted, x) * (H - 50);
+    const px = pad + (x / maxX) * (W - pad - 12);
+    if (i === 0) ctx.moveTo(px, y); else ctx.lineTo(px, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#9aa3c7";
+  ctx.fillText("0", pad - 4, H - 12);
+  ctx.fillText(maxX + " pulls", W - 76, H - 12);
+}
+
+function updateReadouts() {
+  if (!lastResult) return;
+  const x = Number($("within").value);
+  $("withinLabel").textContent = x;
+  $("withinOut").textContent = fmt(probWithin(lastResult.sorted, x) * 100) + "% chance";
+  const actual = Number($("actual").value);
+  if (actual > 0) {
+    const luck = luckPercentile(lastResult.sorted, actual);
+    $("luckOut").textContent = `Luckier than ${fmt(luck)}% of players`;
+  }
+}
+
+function run() {
+  const cfg = readForm();
+  current = cfg;
+  const errors = validateConfig(cfg);
+  $("err").textContent = errors.join("; ");
+  if (errors.length) return;
+  const runs = Number($("runs").value);
+  const seed = Number($("seed").value) | 0;
+  const copies = Math.max(1, Number($("copies").value) | 0);
+  const t0 = performance.now();
+  lastResult = runSimulations(cfg, { runs, seed, copies });
+  const ms = performance.now() - t0;
+  const s = lastResult.stats;
+  $("resultMeta").textContent =
+    `— ${runs.toLocaleString()} runs, seed ${seed}, ${copies} cop${copies === 1 ? "y" : "ies"}, ${fmt(ms, 0)} ms`;
+  $("stats").innerHTML = [
+    statCard(fmt(s.mean), "Mean pulls"),
+    statCard(s.median, "Median pulls"),
+    statCard(s.p90, "90th percentile"),
+    statCard(s.p99, "99th percentile"),
+    statCard(fmt(s.mean * cfg.pullCost, 0), `Mean ${cfg.currency}`),
+    statCard(fmt(s.p90 * cfg.pullCost, 0), `p90 ${cfg.currency}`),
+    statCard(s.min + "–" + s.max, "Min–max pulls"),
+    statCard("±" + fmt(s.stdDev), "Std deviation"),
+  ].join("");
+  const binWidth = s.max > 400 ? 20 : s.max > 200 ? 10 : 5;
+  const bins = histogram(lastResult.sorted, binWidth);
+  drawBars($("hist"), bins);
+  $("histNote").textContent = `Each bar = ${binWidth} pulls. Hover for exact counts. ` +
+    (cfg.hardPity ? `Hard pity caps a single ${cfg.topLabel} at ${cfg.hardPity}; losing the featured roll is why the tail stretches further.` : "");
+  drawCdf($("cdf"), lastResult.sorted);
+  $("within").max = Math.max(50, s.max);
+  updateReadouts();
+  updateHash(cfg, seed, runs, copies);
+}
+
+function encodeState(cfg, seed, runs, copies) {
+  const state = { p: presetSel.value, cfg, seed, runs, copies };
+  return btoa(unescape(encodeURIComponent(JSON.stringify(state))))
+    .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+function decodeState(hash) {
+  const b64 = hash.replaceAll("-", "+").replaceAll("_", "/");
+  return JSON.parse(decodeURIComponent(escape(atob(b64))));
+}
+function updateHash(cfg, seed, runs, copies) {
+  history.replaceState(null, "", "#" + encodeState(cfg, seed, runs, copies));
+}
+
+function resetSession() {
+  const cfg = readForm();
+  session = new PullSession(cfg, Number($("seed").value) | 0);
+  $("log").innerHTML = "";
+  renderSession();
+}
+function renderSession() {
+  $("sPulls").textContent = session.totalPulls;
+  $("sPity").textContent = session.pity;
+  $("sGuar").textContent = session.cfg.guarantee ? (session.guaranteed ? "YES" : "no") : "n/a";
+  $("sFeat").textContent = session.featuredCount;
+  const hasSpark = session.cfg.spark > 0;
+  $("sparkWrap").style.display = hasSpark ? "" : "none";
+  if (hasSpark) {
+    $("sparkBar").max = session.cfg.spark;
+    $("sparkBar").value = Math.min(session.sparkProgress, session.cfg.spark);
+    $("sparkLabel").textContent = `${session.sparkProgress} / ${session.cfg.spark}`;
+  }
+  $("claimSpark").style.display = session.canSpark() ? "" : "none";
+}
+function logEvents(events) {
+  const cfg = session.cfg;
+  const lines = events.map(e => {
+    if (e.rarity === "featured")
+      return `<div class="featured">#${e.pullNumber} ${cfg.topLabel} FEATURED at pity ${e.pityAtHit}${e.guaranteedUsed ? " (guaranteed)" : " — won the roll!"}</div>`;
+    if (e.rarity === "offbanner")
+      return `<div class="offbanner">#${e.pullNumber} ${cfg.topLabel} off-banner at pity ${e.pityAtHit}${cfg.guarantee ? " — next is guaranteed" : ""}</div>`;
+    if (e.rarity === "spark")
+      return `<div class="spark">Spark claimed — featured exchanged at ${e.pullNumber} pulls</div>`;
+    if (e.rarity === "mid") return `<div class="mid">#${e.pullNumber} ${cfg.midLabel}</div>`;
+    return `<div class="low">#${e.pullNumber} ${cfg.lowLabel}</div>`;
+  });
+  $("log").innerHTML = lines.reverse().join("") + $("log").innerHTML;
+}
+function doPull(n) {
+  if (!session) resetSession();
+  logEvents(session.pull(n));
+  renderSession();
+}
+
+presetSel.addEventListener("change", () => {
+  current = { ...PRESETS[presetSel.value] };
+  fillForm(current);
+  resetSession();
+  run();
+});
+$("run").addEventListener("click", () => { resetSession(); run(); });
+$("randomSeed").addEventListener("click", () => {
+  $("seed").value = Math.floor(Math.random() * 2 ** 31);
+});
+$("within").addEventListener("input", updateReadouts);
+$("actual").addEventListener("input", updateReadouts);
+$("pull1").addEventListener("click", () => doPull(1));
+$("pull10").addEventListener("click", () => doPull(10));
+$("resetSession").addEventListener("click", resetSession);
+$("claimSpark").addEventListener("click", () => {
+  const e = session.claimSpark();
+  if (e) { logEvents([e]); renderSession(); }
+});
+$("share").addEventListener("click", async () => {
+  run();
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $("share").textContent = "Link copied!";
+  } catch { $("share").textContent = "Copy the URL above"; }
+  setTimeout(() => $("share").textContent = "Copy share link", 2000);
+});
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+}
+$("exportJson").addEventListener("click", () => {
+  if (!lastResult) run();
+  download("gachaforge-results.json", JSON.stringify({
+    config: current, seed: lastResult.seed, copies: lastResult.copies,
+    stats: lastResult.stats,
+  }, null, 2), "application/json");
+});
+$("exportCsv").addEventListener("click", () => {
+  if (!lastResult) run();
+  const rows = ["pulls,count,cumulative_probability"];
+  let cum = 0;
+  for (const b of histogram(lastResult.sorted, 1)) {
+    cum += b.count;
+    if (b.count) rows.push(`${b.start},${b.count},${(cum / lastResult.sorted.length).toFixed(6)}`);
+  }
+  download("gachaforge-distribution.csv", rows.join("\n"), "text/csv");
+});
+
+// Init: restore shared state from URL hash, else default preset.
+(function init() {
+  let restored = false;
+  if (location.hash.length > 1) {
+    try {
+      const state = decodeState(location.hash.slice(1));
+      if (state.cfg) {
+        presetSel.value = state.p in PRESETS ? state.p : "custom";
+        current = { ...PRESETS[presetSel.value], ...state.cfg };
+        fillForm(current);
+        if (state.seed != null) $("seed").value = state.seed;
+        if (state.runs) $("runs").value = String(state.runs);
+        if (state.copies) $("copies").value = state.copies;
+        restored = true;
+      }
+    } catch { /* ignore malformed hash */ }
+  }
+  if (!restored) fillForm(current);
+  resetSession();
+  run();
+  if (new URLSearchParams(location.search).has("demo")) {
+    doPull(10); doPull(10); doPull(10);
+  }
+})();
+</script>
+</body>
+</html>
